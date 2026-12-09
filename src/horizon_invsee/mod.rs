@@ -39,6 +39,11 @@ fn usage(kind: Kind) -> String {
     }
 }
 
+/// How often (ticks) the edit permission of open live windows is asked again.
+const LIVE_PERMISSION_TICKS: u64 = 20;
+/// Said to a spectator whose live window is closed because the edit permission was taken away.
+const NO_LONGER_EDITABLE: &str = "§cYou no longer have permission to edit this inventory.";
+
 /// The permission node of `action` (`view`, `edit`, `bypass-exempt`) on a kind of view.
 fn node(kind: Kind, action: &str) -> String {
     let word = match kind {
@@ -924,6 +929,22 @@ impl<S: Clone + PartialEq> InvSee<S> {
         for i in gone.into_iter().rev() {
             let s = self.sessions.remove(i);
             self.finish(host, s);
+        }
+        // The game runs the clicks of a live window, so the edit permission is asked here (about
+        // once a second) instead of per click: a window whose editor lost the node is closed.
+        if self.tick % LIVE_PERMISSION_TICKS == 0 {
+            let revoked: Vec<usize> = (0..self.sessions.len())
+                .filter(|&i| {
+                    let s = &self.sessions[i];
+                    s.live && !host.has_permission(s.viewer, &node(s.kind, "edit"), self.edit_level(s.kind))
+                })
+                .collect();
+            for i in revoked.into_iter().rev() {
+                let s = self.sessions.remove(i);
+                host.close_menu(s.viewer);
+                host.tell(s.viewer, NO_LONGER_EDITABLE);
+                self.finish(host, s);
+            }
         }
         let every = self.cfg.players.offline_refresh_ticks;
         for i in 0..self.sessions.len() {
