@@ -235,6 +235,7 @@ impl Host for Fake {
     }
     fn close_menu(&mut self, viewer: u128) {
         self.menus.remove(&viewer);
+        self.live_menus.remove(&viewer);
     }
     fn tell(&mut self, uuid: u128, line: &str) {
         self.told.push((uuid, line.into()));
@@ -752,6 +753,39 @@ fn an_editor_gets_the_games_live_inventory_menu_and_a_viewer_the_copy() {
     m.tick(&mut f);
     assert!(!f.live_menus.contains_key(&HELPER));
     assert!(f.menus.contains_key(&HELPER));
+}
+
+#[test]
+fn a_live_view_closes_when_the_edit_permission_is_revoked() {
+    let (mut m, mut f) = setup();
+    m.load_config("[access]\ninvsee_view = 1\ninvsee_edit = 3\n", None);
+    f.live = true;
+    m.perform(&mut f, ADMIN, "Admin", "invsee bob");
+    m.tick(&mut f);
+    assert!(f.live_menus.contains_key(&ADMIN));
+    assert_eq!(m.open_views(), 1);
+    // LuckPerms takes the node away while the window is open.
+    f.perms.insert((ADMIN, "invseeplusplus.invsee.edit".to_owned()), false);
+    for _ in 0..40 {
+        m.tick(&mut f);
+    }
+    assert!(!f.live_menus.contains_key(&ADMIN), "the editable window is closed");
+    assert_eq!(m.open_views(), 0);
+    assert!(!f.told(ADMIN).is_empty(), "the viewer is told");
+}
+
+#[test]
+fn a_live_view_stays_open_while_the_edit_permission_holds() {
+    let (mut m, mut f) = setup();
+    m.load_config("[access]\ninvsee_view = 1\ninvsee_edit = 3\n", None);
+    f.live = true;
+    m.perform(&mut f, ADMIN, "Admin", "invsee bob");
+    m.tick(&mut f);
+    for _ in 0..40 {
+        m.tick(&mut f);
+    }
+    assert!(f.live_menus.contains_key(&ADMIN));
+    assert_eq!(m.open_views(), 1);
 }
 
 #[test]
